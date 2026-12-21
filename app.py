@@ -5,7 +5,7 @@ import tempfile
 import numpy as np
 
 st.set_page_config(
-    page_title="PDF Chat Assistant",
+    page_title="PDF Chat Assistant", 
     page_icon="📄", 
     layout="wide"
 )
