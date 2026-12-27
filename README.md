@@ -30,7 +30,7 @@ The app finds the most relevant sections and answers using AI.
 git clone https://github.com/speco29/PDF-Assistant
 ```
 ```bash
-cd rag-project
+cd PDF-Assistant
 ```
 ```bash
 pip install -r requirements.txt
@@ -39,7 +39,7 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 ##  Project Structure
-    rag-project/
+    PDF-Assistant/
     ├── app.py             # Streamlit UI
     ├── rag_engine.py      # RAG pipeline
     ├── requirements.txt
