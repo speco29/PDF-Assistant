@@ -2,8 +2,6 @@ streamlit
 pymupdf
 sentence-transformers
 faiss-cpu
-numpy  
-python-dotenv  
-ollama 
-groq 
- 
+numpy
+python-dotenv
+groq

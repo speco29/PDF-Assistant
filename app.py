@@ -1,8 +1,6 @@
 import streamlit as st
-from rag_engine import load_pdf, chunk_text, build_vector_db, search, ask_llm
-from sentence_transformers import SentenceTransformer
-import tempfile
-import numpy as np
+
+from rag_engine import ask_llm, build_vector_db, chunk_text, embed, load_pdf, search
 
 st.set_page_config(
     page_title="PDF Chat Assistant", 
@@ -20,7 +18,7 @@ with st.sidebar:
         "Upload your PDFs",
         type="pdf",
         accept_multiple_files=True,
-        help="Max size: 3GB per file"
+        help="Max size: 200 MB per file"
     )
 
     if uploaded_files:
@@ -28,39 +26,20 @@ with st.sidebar:
 
         if "loaded_files" not in st.session_state or st.session_state.loaded_files != file_names:
 
-            with st.spinner("Reading PDFs..."):
-                text = ""
-                for uploaded_file in uploaded_files:
-                    with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as f:
-                        f.write(uploaded_file.read())
-                        text += load_pdf(f.name)
-
-            chunks = chunk_text(text, chunk_size=300)
-
-            model = SentenceTransformer('all-MiniLM-L6-v2')
-            batch_size = 32
-            all_embeddings = []
-            total_batches = len(range(0, len(chunks), batch_size))
-
-            with st.status("Processing PDF...", expanded=True) as status:
-                st.write("Reading text...")
-
-                for idx, i in enumerate(range(0, len(chunks), batch_size)):
-                    batch = chunks[i:i+batch_size]
-                    all_embeddings.append(model.encode(batch))
-
-                    percent = int((idx + 1) / total_batches * 100)
-                    st.write(f"Embedding chunks... {percent}%")
-
-                status.update(label="PDF Ready!", state="complete", expanded=False)
-
-            embeddings = np.vstack(all_embeddings)
-            index = build_vector_db(embeddings)
+            with st.spinner("Processing PDFs..."):
+                text = "\n".join(load_pdf(f.getvalue()) for f in uploaded_files)
+                chunks = chunk_text(text)
+                if not chunks:
+                    st.error("No text found. Scanned (image-only) PDFs are not supported.")
+                    st.session_state.ready = False
+                    st.stop()
+                index = build_vector_db(embed(chunks))
 
             st.session_state.chunks = chunks
             st.session_state.index = index
             st.session_state.text = text
             st.session_state.loaded_files = file_names
+            st.session_state.messages = []
             st.session_state.ready = True
 
         st.success(f"{len(uploaded_files)} PDF(s) ready!")
@@ -93,8 +72,8 @@ if "ready" not in st.session_state or not st.session_state.ready:
         <h3>Upload a PDF and let the magic begin</h3>
         <br><br>
         <p style='font-size: 18px;'>Supports multiple PDFs at once</p>
-        <p style='font-size: 18px;'>Up to 3GB per file</p>
-        <p style='font-size: 18px;'>Powered by LLaMA3 AI</p>
+        <p style='font-size: 18px;'>Up to 200 MB per file</p>
+        <p style='font-size: 18px;'>Powered by gpt-oss on Groq</p>
         
     </div>
     """, unsafe_allow_html=True)

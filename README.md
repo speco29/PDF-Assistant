@@ -14,7 +14,7 @@ The app finds the most relevant sections and answers using AI.
 3. Converts chunks to embeddings using SentenceTransformers
 4. Stores in FAISS vector database
 5. Your question is matched to relevant chunks using cosine similarity
-6. LLaMA answers using only your document as context
+6. The model answers using only your document as context
 
 ##  Tech Stack
 | Tool | Purpose |
@@ -22,7 +22,7 @@ The app finds the most relevant sections and answers using AI.
 | Streamlit | UI |
 | SentenceTransformers | Text embeddings |
 | FAISS | Vector similarity search |
-| Groq + LLaMA3 | LLM inference |
+| Groq + gpt-oss | LLM inference |
 | PyMuPDF | PDF text extraction |
 
 ##  Run Locally
@@ -34,6 +34,10 @@ cd PDF-Assistant
 ```
 ```bash
 pip install -r requirements.txt
+```
+Create a `.env` file containing your Groq key:
+```
+GROQ_API_KEY=your_key_here
 ```
 ```bash
 streamlit run app.py

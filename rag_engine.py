@@ -1,86 +1,85 @@
+import os
+from functools import lru_cache
+
+import faiss
+import fitz
 from dotenv import load_dotenv
-import os 
+from groq import BadRequestError, Groq, NotFoundError
+from sentence_transformers import SentenceTransformer
+
 load_dotenv()
 
-import fitz
-from sentence_transformers import SentenceTransformer
-import faiss
-import numpy as np
-from groq import Groq 
+LLM_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
 
-def load_pdf(pdf_path):                          
-    doc = fitz.open(pdf_path)
-    text = ""
-    for page in doc:
-        text += page.get_text()
-    return text
 
-def chunk_text(text, chunk_size=300):  # smaller chunks = safer
+@lru_cache(maxsize=1)
+def get_embedder():
+    """Load the embedding model once and reuse it."""
+    return SentenceTransformer("all-MiniLM-L6-v2")
+
+
+def load_pdf(pdf_bytes):
+    """Extract text from a PDF held in memory (nothing is written to disk)."""
+    with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:
+        return "\n".join(page.get_text() for page in doc)
+
+
+def chunk_text(text, chunk_size=180, overlap=30):
+    """Split text into overlapping word chunks.
+
+    The embedding model truncates long inputs, so chunks are kept short.
+    """
     words = text.split()
-    chunks = []
-    for i in range(0, len(words), chunk_size):
-        chunk = " ".join(words[i:i+chunk_size])
-        chunks.append(chunk)
-    return chunks
+    step = chunk_size - overlap
+    return [
+        " ".join(words[i:i + chunk_size])
+        for i in range(0, len(words), step)
+        if i == 0 or i + overlap < len(words)
+    ]
 
-def embed_chunks(chunks):
-    model = SentenceTransformer('all-MiniLM-L6-v2')  
-    embeddings = model.encode(chunks)
-    return embeddings
+
+def embed(texts):
+    """Return unit-length embeddings, so inner product is cosine similarity."""
+    return get_embedder().encode(texts, normalize_embeddings=True)
+
 
 def build_vector_db(embeddings):
-    dim = embeddings.shape[1]
-    index = faiss.IndexFlatL2(dim)
-    index.add(np.array(embeddings))
+    index = faiss.IndexFlatIP(embeddings.shape[1])
+    index.add(embeddings)
     return index
 
+
 def search(query, index, chunks, top_k=3):
-    model = SentenceTransformer('all-MiniLM-L6-v2')
-    query_vec = model.encode([query])
-    _, indices = index.search(np.array(query_vec), top_k)
+    _, indices = index.search(embed([query]), min(top_k, len(chunks)))
     return [chunks[i] for i in indices[0]]
 
-def build_safe_prompt(question, context_chunks, max_chars=3000):
-    # keep adding chunks until we hit the char limit
-    context = ""
-    for chunk in context_chunks:
-        if len(context) + len(chunk) > max_chars:
-            break
-        context += chunk + "\n\n"
-    
-    prompt = f"""Answer the question using only the context below. Be concise.
 
-Context:
-{context}
+def build_prompt(question, context_chunks):
+    context = "\n\n".join(context_chunks)
+    return (
+        "Answer the question using only the context below. Be concise. "
+        "If the answer is not in the context, say so.\n\n"
+        f"Context:\n{context}\n\nQuestion: {question}\nAnswer:"
+    )
 
-Question: {question}
-Answer:"""
-    
-    return prompt
 
 def ask_llm(question, context_chunks):
-    prompt = build_safe_prompt(question, context_chunks, max_chars=3000)
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        return "GROQ_API_KEY is not set. Add it to a .env file or to your app secrets."
 
-    client = Groq(api_key=os.getenv("GROQ_API_KEY"))
-    
-    # try models one by one if one fails
-    models = [
-        "llama3-8b-8192",
-        "llama-3.1-8b-instant",
-        "gemma2-9b-it",
-    ]
-    
-    for model in models:
+    client = Groq(api_key=api_key)
+    prompt = build_prompt(question, context_chunks)
+
+    for model in LLM_MODELS:
         try:
             response = client.chat.completions.create(
                 model=model,
                 messages=[{"role": "user", "content": prompt}],
-                max_tokens=512
+                max_tokens=1024,
             )
             return response.choices[0].message.content
-        except Exception as e:
-            if "model" in str(e).lower() or "bad request" in str(e).lower():
-                continue  # try next model
-            raise e  # if different error, raise it
-    
+        except (NotFoundError, BadRequestError):
+            continue  # model unavailable, try the next one
+
     return "Sorry, could not get an answer. Please try again."
