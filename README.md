@@ -27,7 +27,7 @@ The app finds the most relevant sections and answers using AI.
 
 ##  Run Locally
 ```bash
-git clone https://github.com/speco29/rag-project
+git clone https://github.com/speco29/PDF-Assistant
 ```
 ```bash
 cd rag-project
